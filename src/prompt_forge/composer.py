@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .compiler import CompilationDecision, SemanticContract, compile_request
+from .compiler import CompilationDecision, SemanticContract, compile_request, explicitly_read_only
 from .schema import (
     REQUIRED_PROMPT_SECTIONS,
     ComposedPrompt,
@@ -58,6 +58,12 @@ def _execution_steps(
     ]
 
     n = 4
+    if explicitly_read_only(req):
+        steps.extend([
+            "4. Inspect only the authorized target; perform permitted non-mutating checks and tests.",
+            "5. Report observed evidence, limitations, and proposed improvements to the controller for any separate write authorization.",
+        ])
+        return "\n".join(steps)
     if ctx.use_context7:
         steps.append(
             f"{n}. Check version-matched primary/official documentation before version-sensitive claims or edits."
@@ -128,6 +134,9 @@ def compose_prompt(
         decision, contract = compile_request(req, intent, risk, route, ctx)
 
     include, exclude = _scope_for(intent.task_type)
+    if explicitly_read_only(req):
+        include = "Read-only inspection, permitted tests, and evidence-based recommendations."
+        exclude = "Source/repository writes, commits, pull requests, deployment, or external state changes."
     constraints = contract.constraints[:] or ["No additional explicit constraints supplied."]
 
     sections = {
@@ -164,7 +173,10 @@ def compose_prompt(
         "Authority & Context": _lines(contract.authority),
         "Execution Freedom": _lines(contract.methods + contract.preferences + contract.policy),
         "Evidence Return": contract.evidence_return,
-        "Write-back": contract.write_back,
+        "Write-back": (
+            "Return evidence to the controller; do not mutate external task or repository state."
+            if explicitly_read_only(req) else contract.write_back
+        ),
         "Constraints": _lines(constraints),
     }
 
