@@ -37,6 +37,7 @@ _RULES: list[tuple[str, list[str], float]] = [
             r"bug",
             r"修",
             r"實作",
+            r"\bimplement\b",
             r"code",
             r"程式",
             r"branch",

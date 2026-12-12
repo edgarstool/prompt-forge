@@ -117,20 +117,22 @@ def explicitly_read_only(req: UserRequest) -> bool:
     """Recognize explicit global/source write restrictions, not billing-only limits."""
     patterns = (
         r"\b(?:no|without)\s+(?:source|code|repository|repo|file)\s+(?:changes|writes|modifications)\b",
-        r"\b(?:do not|don't|must not)\s+(?:modify|edit|change|write to)\s+(?:the\s+)?(?:source|code|repository|repo|files)\b",
+        r"\b(?:do not|don't|must not)\s+(?:modify|edit|change|write to)\s+(?:(?:the|any)\s+)?(?:source|code|repository|repo|files)\b",
         r"不(?:得|要)?(?:修改|變更)(?:程式碼|原始碼|代碼|檔案)",
     )
     if _contains("\n".join([req.request, *req.constraints]), patterns):
         return True
     # A feature can itself be read-only; that does not restrict its implementation.
     markers = (r"\bread[ -]only\b", r"唯讀|只讀|只读")
-    if any(_contains(c, markers) for c in req.constraints):
+    if any(_contains(c, markers) and not _contains(c, (
+        r"\b(?:database|db|connection|dashboard|endpoint|api|view|feature)\b",
+    )) for c in req.constraints):
         return True
     return _contains(req.request, (
         r"(?:^|[.;。；]\s*)read[ -]only(?:\s+(?:source|review|inspection|audit|task|mode))?(?=\s*[,.;:]|\s*$)",
         r"\bread[ -]only\s*$",
         r"(?:^|[，。；;]\s*)(?:僅|只|限)?(?:唯讀|只讀|只读)(?=\s*[,，。；;:]|\s*$|審查|檢查|調查)",
-        r"(?:review|inspect|audit|審查|檢查)\s+.{0,60}?(?:read[ -]only|唯讀|只讀|只读)(?=\s*[,.;，。；]|\s*$)",
+        r"(?:review|inspect|audit|審查|檢查)\s+.{0,60}?(?:read[ -]only(?:\s+mode)?|唯讀|只讀|只读)(?=\s*[,.;，。；]|\s*$)",
     ))
 
 

@@ -48,3 +48,20 @@ class ReadOnlyContractTests(unittest.TestCase):
         prompt.sections["Execution Task"] += "\n9. Edit the source files."
         evaluation = evaluate_prompt(result.input, result.intent, result.risk, result.route, result.context_policy, prompt)
         self.assertFalse(evaluation.hard_pass)
+
+    def test_review_in_read_only_mode(self):
+        r = run_pipeline({"request": "Review the repo in read-only mode."})
+        self.assertEqual(r.composition.meta["execution_mode"], "RESEARCH")
+
+    def test_any_source_code(self):
+        r = run_pipeline({"request": "Inspect only; do not modify any source code"})
+        self.assertEqual(r.composition.meta["execution_mode"], "RESEARCH")
+
+    def test_scoped_database_constraint(self):
+        r = run_pipeline({"request": "Implement an API that reads a read-only database", "constraints": ["DB connection must be read-only"]})
+        self.assertEqual(r.composition.meta["execution_mode"], "BUILD")
+
+    def test_commit_push_injection(self):
+        r = run_pipeline({"request": "Review code read-only"})
+        r.composition.sections["Execution Task"] += "\n9. Commit and push the fix."
+        self.assertFalse(evaluate_prompt(r.input, r.intent, r.risk, r.route, r.context_policy, r.composition).hard_pass)

@@ -73,7 +73,7 @@ def evaluate_prompt(
         )
         generated = active_scope + "\n" + active_steps + "\n" + prompt.sections.get("Write-back", "")
         mutation = re.search(
-            r"\b(?:(?:edit|modify|change|rewrite|patch) (?:the )?(?:source(?: files| code)?|code|repository|repo|files)|implement (?:a |the )?(?:minimal |smallest )?fix|make the smallest (?:relevant )?(?:code |useful authorized )?change|open/update PR|open (?:a |the )?(?:PR|pull request)|change only the intended|write back durable state|write-back meaningful decisions)\b",
+            r"\b(?:commit and push\b|git (?:commit|push)\b|(?:edit|modify|change|rewrite|patch) (?:the )?(?:source(?: files| code)?|code|repository|repo|files)|implement (?:a |the )?(?:minimal |smallest )?fix|make the smallest (?:relevant )?(?:code |useful authorized )?change|open/update PR|open (?:a |the )?(?:PR|pull request)|change only the intended|write back durable state|write-back meaningful decisions)\b",
             generated, flags=re.I,
         )
         scope_ok = scope_ok and "read-only" in active_scope.lower() and not mutation and (
