@@ -22,6 +22,7 @@ BUILD_REQUESTS = (
     "Add a dashboard page and update the user settings.",
     "Migrate the dashboard and update the user profile.",
     "修改 API 介面以支援新欄位。",
+    "Open the repo and build a dashboard UI.",
     "給 Codex 一個任務，建立 read-only dashboard UI 並測試。",
 )
 
@@ -29,6 +30,9 @@ LIVE_UI_OPERATIONS = (
     "Open the Cloudflare dashboard in Chrome, change the setting, and read it back.",
     "Log into the admin console and update the user's role.",
     "Configure the user's role in the admin console.",
+    "Enable SSO in the admin console.",
+    "Create a user in the admin dashboard.",
+    "View the user role in the dashboard.",
     "Switch the dashboard setting to strict.",
     "Enable the feature flag in the dashboard.",
     "Configure the dashboard alert threshold.",
@@ -52,6 +56,7 @@ RESEARCH_REQUESTS = (
     "Open the dashboard documentation and read the API section.",
     "Download the dashboard report for last month.",
     "Update the dashboard user guide with the new screenshots.",
+    "Open the README for the dashboard.",
     # The intent label for this one is imperfect; the guard here is that it must
     # not become a browser operator.
     "Fix the admin console login form validation.",

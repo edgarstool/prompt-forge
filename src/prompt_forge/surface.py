@@ -38,19 +38,13 @@ _UI_OBJECT = (
     r"面板|卡片|旗標|開關|帳號|密碼|郵件)"
 )
 
-# Things that live in source code, not on a screen.
-_IMPL_OBJECT = (
-    r"(?:components?|handlers?|functions?|classes?|modules?|tests?|test\s+data|"
-    r"validation|api|schema|endpoint|repository|repo|codebase|"
-    r"pull\s+request|\bpr\b|file)"
-)
-
-# Actions that only make sense against a rendered UI.
+# Actions that only make sense against a rendered UI, including inspection.
 _NAV_ACTION = (
     r"(?:open(?![\s-]+source\b)|navigate(?:\s+to)?|go\s+to|visit|"
     r"log(?:s|ged|ging)?\s+in|log\s+into|sign(?:s|ed|ing)?\s+in|"
     r"click|tap|hover|drag|screenshot|capture|scrape|"
-    r"開啟|打開|登入|點選|點擊|截圖|讀回)"
+    r"view|inspect|check|review|read|look\s+at|"
+    r"開啟|打開|登入|點選|點擊|截圖|讀回|查看|檢視|檢查)"
 )
 
 # Actions that mutate state; these need a concrete UI object to count.
@@ -75,6 +69,38 @@ _ARTIFACT = (
 )
 
 _SURFACE_RE = "|".join(_SURFACE)
+_TARGET_RE = _SURFACE_RE + "|" + _UI_OBJECT
+
+# A navigation verb binds to the surface or control it names, allowing a short
+# noun phrase ("the admin console", "the user role") before the target.
+_NAV_TARGET = re.compile(
+    _NAV_ACTION
+    + r"\s+(?:(?:the|a|an|this|that|my|your|our|its)\s+)?(?:[\w.'’-]+\s+){0,2}?"
+    + r"(?:" + _TARGET_RE + r")",
+    flags=re.IGNORECASE,
+)
+
+# Mutation may name a control or just locate the change at a surface.
+_MUTATE_CONTROL = re.compile(
+    _MUTATE_ACTION + r"\s+(?:(?:the|a|an|this|that|my|your|our|its)\s+)?"
+    r"(?:[\w.'’-]+\s+){0,2}?(?:" + _UI_OBJECT + r")",
+    flags=re.IGNORECASE,
+)
+_MUTATE_SURFACE = re.compile(
+    _MUTATE_ACTION + r"\s+(?:(?:the|a|an|this|that|my|your|our|its)\s+)?"
+    r"(?:[\w.'’-]+\s+){0,4}?(?:" + _SURFACE_RE + r")",
+    flags=re.IGNORECASE,
+)
+
+_DOC_BEFORE_SURFACE = re.compile(
+    r"(?:" + _DOC_OBJECT + r")\s+(?:for|of|about)\s+(?:the\s+|a\s+)?(?:" + _SURFACE_RE + r")",
+    flags=re.IGNORECASE,
+)
+
+_SURFACE_COMPOUND = re.compile(
+    r"(?:" + _SURFACE_RE + r")\s+(?:component|file|code|test|source)",
+    flags=re.IGNORECASE,
+)
 
 
 def _search(text: str, pattern: str) -> bool:
@@ -82,7 +108,13 @@ def _search(text: str, pattern: str) -> bool:
 
 
 def _creates_ui_artifact(text: str) -> bool:
-    return _search(text, _CREATE_VERB + r".{0,40}" + _ARTIFACT)
+    # The artifact must be what is being created: stop at a locating phrase
+    # such as "create a user in the admin dashboard".
+    return re.search(
+        _CREATE_VERB + r"\s+(?:(?!\bin\b|\bon\b|\bto\b|\bfor\b).){0,30}?" + _ARTIFACT,
+        text,
+        flags=re.IGNORECASE,
+    ) is not None
 
 
 def looks_like_ui_implementation(text: str) -> bool:
@@ -106,11 +138,10 @@ def looks_like_ui_implementation(text: str) -> bool:
 def looks_like_browser_operation(text: str, task_type: str | None = None) -> bool:
     """Return True only when the request drives an existing web UI.
 
-    The decision is an action/object pair, not a keyword count: a UI surface
-    must be present, a navigation action must target it, or a mutating action
-    must target a concrete UI control. A surface noun used to qualify a
-    document ("dashboard documentation") is not a UI, and code objects such as
-    a click handler stay on the coding path.
+    The decision is an action/object pair, not a keyword count: a navigation or
+    inspection action must bind to the surface it names, a mutating action must
+    target a concrete control, and a surface noun used to qualify a document is
+    not a UI. Creating a UI artifact stays on the coding path.
     """
     if not _search(text, _SURFACE_RE):
         return False
@@ -123,27 +154,32 @@ def looks_like_browser_operation(text: str, task_type: str | None = None) -> boo
             return False
         text = masked
 
-    for m in re.finditer(_NAV_ACTION, text, flags=re.IGNORECASE):
-        after = text[m.end():m.end() + 60]
-        if _search(after, _SURFACE_RE):
-            if re.search(r"(?:" + _SURFACE_RE + r")\s+(?:component|file|code|test|source)",
-                         after, flags=re.IGNORECASE):
-                continue
-            return True
-        if _search(after, _UI_OBJECT):
-            return True
-        before = text[max(0, m.start() - 40):m.start()]
-        if _search(before, _SURFACE_RE) and not _search(after[:30], _IMPL_OBJECT):
-            return True
+    doc = _DOC_BEFORE_SURFACE.search(text)
+    if doc:
+        masked = text[:doc.start()] + " " * (doc.end() - doc.start()) + text[doc.end():]
+        if not _search(masked, _SURFACE_RE):
+            return False
+        text = masked
+
+    nav = _NAV_TARGET.search(text)
+    if nav and not _SURFACE_COMPOUND.search(text[nav.start():nav.end() + 12]):
+        return True
 
     if _creates_ui_artifact(text):
         return False
 
+    mutate = _MUTATE_CONTROL.search(text)
+    if mutate:
+        return True
+    mutate = _MUTATE_SURFACE.search(text)
+    if mutate and not _SURFACE_COMPOUND.search(text[mutate.start():mutate.end() + 12]):
+        return True
+
+    # Chinese often puts the object before the verb ("把控制台設定改成…").
     for m in re.finditer(_MUTATE_ACTION, text, flags=re.IGNORECASE):
-        if _search(text[m.end():m.end() + 60], _UI_OBJECT):
-            return True
-        before = text[max(0, m.start() - 40):m.start()]
-        if _search(before, _UI_OBJECT):
-            return True
+        if re.search(r"[\u4e00-\u9fff]", m.group(0)):
+            before = text[max(0, m.start() - 30):m.start()]
+            if _search(before, _UI_OBJECT) or _search(before, _SURFACE_RE):
+                return True
 
     return False
