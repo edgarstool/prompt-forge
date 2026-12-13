@@ -66,6 +66,20 @@ _CODE_OBJECT_EN = (
 _CODE_OBJECT_ZH = r"(?:程式碼|設定檔|原始碼|元件|模組|測試)"
 _CODE_OBJECT = r"(?:\b" + _CODE_OBJECT_EN + r"\b|" + _CODE_OBJECT_ZH + r")"
 
+# A source artifact is code work by itself. Bare "tests"/"test data" are not:
+# "update the test data" names a record inside a surface, while "run the tests"
+# is execution, which the verb below catches.
+_SOURCE_OBJECT_EN = (
+    r"(?:components?|handlers?|functions?|classes?|modules?|validation|api|schema|"
+    r"endpoint|repository|repo|codebase|code|source|config(?:\s+file)?|files?|"
+    r"pull\s+request|pr)"
+)
+_SOURCE_OBJECT = r"(?:\b" + _SOURCE_OBJECT_EN + r"\b|" + _CODE_OBJECT_ZH + r")"
+
+# Verbs that execute or build code and test work. Bare "test"/"tests" are
+# excluded: as nouns they name an object, and only the verb form matters.
+_EXEC_ACTION = r"\b(?:run|runs|running|execute|lint|compile|install|pytest)\b|(?:跑|執行)(?:測試|test)"
+
 _DOC_OBJECT_EN = (
     r"(?:readme|docs?|documentation|guide|manual|report|summary|comparison|"
     r"analysis|plan|proposal|spec|changelog|release\s+notes)"
@@ -95,9 +109,13 @@ _NAV_WEAK_ZH = r"(?:查看|檢視|檢查)"
 
 _READ_BACK = r"\bread\b.{0,40}\bback\b|讀回"
 
+# A decision on a record is a UI action even when the record is code-shaped:
+# approving a pull request in a review queue is not editing source.
+_DECISION_ACTION = r"(?:approve|reject|accept|decline|sign\s+off|核准|拒絕|簽核)"
+
 _MUTATE_EN = (
     r"(?:create|add|switch|enable|disable|configure|rename|assign|approve|"
-    r"reject|move|reset|save|apply|delete|remove|edit|change|update|set|"
+    r"reject|move|reset|save|apply|delete|remove|edit|change|update|set(?!\s+up)|"
     r"toggle|fill|submit|upload|download|press)"
 )
 _MUTATE_ZH = (
@@ -115,6 +133,7 @@ _CREATE_VERB = r"(?:\b" + _CREATE_VERB_EN + r"\b|" + _CREATE_VERB_ZH + r")"
 _ARTIFACT = (
     r"(?:\bui\b|\bweb\s*ui\b|\bdashboards?\b|\bpages?\b|\bscreens?\b|\bviews?\b|"
     r"\binterfaces?\b|\bcomponents?\b|\bforms?\b|\bapps?\b|\bapplications?\b|"
+    r"\bcharts?\b|\bgraphs?\b|\btables?\b|\bwidgets?\b|\bpanels?\b|"
     r"\bfrontend\b|介面|控制台|後台|前端)"
 )
 
@@ -123,6 +142,26 @@ _ARTIFACT = (
 _ARTICLE = r"(?:(?:the|a|an|this|that|my|your|our|its)\s+)?"
 _WORD = r"(?:[\w.'’-]+\s+)"
 _TARGET = _ARTICLE + _WORD + r"{0,2}?"
+
+# A mutation acts on its surface or control only when that noun ends the object
+# phrase. A content word right after it means the surface is modifying a payload
+# ("the dashboard export", "the dashboard file"), so the mutation moves bytes
+# between systems instead of touching a live control. This is a closed
+# grammatical class, not a domain word list: prepositions, conjunctions,
+# determiners, auxiliaries.
+_FUNCTION_WORDS = (
+    "a|an|the|to|in|on|at|from|for|with|into|onto|upon|as|and|then|but|or|nor|"
+    "that|which|whose|when|while|if|so|of|per|via|by|about|across|through|"
+    "after|before|during|under|over|off|down|up|out|is|are|was|were|be|been|"
+    "being|has|have|had|do|does|did|will|would|shall|should|can|could|may|"
+    "might|must|not|it|its|them|their|this|these|those|there|here|than|because|"
+    "unless|until|since|between|among|within|without|against|along|around|"
+    "behind|below|beside|beyond|despite|except|inside|outside|towards?|whereas|"
+    "whether"
+)
+_PHRASE_END = (
+    r"(?=(?:\s*(?:[^A-Za-z\s]|$))|\s*(?:" + _FUNCTION_WORDS + r")(?![A-Za-z]))"
+)
 
 _SURFACE_RE = re.compile(_SURFACE, flags=re.IGNORECASE)
 _UI_CONTROL_RE = re.compile(_UI_CONTROL, flags=re.IGNORECASE)
@@ -134,22 +173,45 @@ _ARTIFACT_RE = re.compile(_ARTIFACT, flags=re.IGNORECASE)
 _CREATE_RE = re.compile(_CREATE_VERB, flags=re.IGNORECASE)
 
 _NAV_STRONG_RE = re.compile(
-    r"\b" + _NAV_STRONG_EN + r"\b\s+" + _TARGET + r"(?:" + _SURFACE + "|" + _UI_CONTROL + ")",
+    r"\b"
+    + _NAV_STRONG_EN
+    + r"\b\s+"
+    + _TARGET.replace("{0,2}", "{0,4}")
+    + r"(?:"
+    + _SURFACE
+    + "|"
+    + _UI_CONTROL
+    + ")",
     flags=re.IGNORECASE,
 )
 _NAV_WEAK_RE = re.compile(
-    r"\b" + _NAV_WEAK_EN + r"\b\s+" + _TARGET + r"(?:" + _UI_CONTROL + ")",
+    r"\b"
+    + _NAV_WEAK_EN
+    + r"\b\s+"
+    + _TARGET.replace("{0,2}", "{0,4}")
+    + r"(?:"
+    + _UI_CONTROL
+    + ")",
     flags=re.IGNORECASE,
 )
 _MUTATE_CONTROL_RE = re.compile(
-    _MUTATE_ACTION + r"\s+" + _TARGET + r"(?:" + _UI_CONTROL + ")",
+    _MUTATE_ACTION + r"\s+" + _TARGET + r"(?:" + _UI_CONTROL + ")" + _PHRASE_END,
     flags=re.IGNORECASE,
 )
 _MUTATE_SURFACE_RE = re.compile(
-    _MUTATE_ACTION + r"\s+" + _TARGET.replace("{0,2}", "{0,4}") + r"(?:" + _SURFACE + ")",
+    _MUTATE_ACTION
+    + r"\s+"
+    + _TARGET.replace("{0,2}", "{0,4}")
+    + r"(?:"
+    + _SURFACE
+    + ")"
+    + _PHRASE_END,
     flags=re.IGNORECASE,
 )
 _READ_BACK_RE = re.compile(_READ_BACK, flags=re.IGNORECASE)
+_DECISION_RE = re.compile(_DECISION_ACTION, flags=re.IGNORECASE)
+_SOURCE_RE = re.compile(_SOURCE_OBJECT, flags=re.IGNORECASE)
+_EXEC_RE = re.compile(_EXEC_ACTION, flags=re.IGNORECASE)
 _NAV_ANY_RE = re.compile(
     r"\b(?:" + _NAV_STRONG_EN + r"|" + _NAV_WEAK_EN + r")\b|"
     + _NAV_STRONG_ZH + r"|" + _NAV_WEAK_ZH,
@@ -220,14 +282,16 @@ def _clause(text: str, pos: int) -> tuple[int, int]:
     return start, edge.start() if edge else len(text)
 
 
-def _clause_has_code_head(text: str, start: int, end: int) -> bool:
+def _clause_has_code_head(
+    text: str, start: int, end: int, pattern: re.Pattern[str] | None = None
+) -> bool:
     """True when a code noun in the clause heads an object there.
 
     A code noun immediately followed by a surface or control noun is a modifier
     ("pull request dashboard", "test account"), and the UI object stays the
     object of the action.
     """
-    for code in _CODE_RE.finditer(text, start, end):
+    for code in (pattern or _CODE_RE).finditer(text, start, end):
         after = text[code.end():code.end() + 16].lstrip()
         if _SURFACE_RE.match(after) or _UI_CONTROL_RE.match(after):
             continue
@@ -241,6 +305,38 @@ def _act_on_ui(text: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
         for action in pattern.finditer(text):
             if not _clause_has_code_head(text, *_clause(text, action.start())):
                 return True
+    return False
+
+
+def _clause_spans(text: str) -> list[tuple[int, int]]:
+    spans = []
+    start = 0
+    for edge in _CLAUSE_EDGE.finditer(text):
+        spans.append((start, edge.start()))
+        start = edge.end()
+    spans.append((start, len(text)))
+    return spans
+
+
+def _code_blocks_authority(text: str) -> bool:
+    """True when any clause makes this request code work rather than UI work.
+
+    Every clause is classified before a route is chosen, so a clean navigation
+    clause cannot carry a later clause's file, component, or test edit into a
+    browser session. Two clause kinds stay compatible with browser routing:
+    a decision on a record ("approve the PR" in a review queue is a UI action,
+    not a source edit) and an explicit read-back, which only observes state.
+    """
+    for start, end in _clause_spans(text):
+        clause = text[start:end]
+        if _DECISION_RE.search(clause) or _READ_BACK_RE.search(clause):
+            continue
+        if _clause_has_code_head(text, start, end, _SOURCE_RE):
+            return True
+        # Executing or building test/code work is not a UI operation, even when
+        # the object is only "the tests".
+        if _EXEC_RE.search(clause) and _CODE_RE.search(clause):
+            return True
     return False
 
 
@@ -268,20 +364,20 @@ def looks_like_browser_operation(text: str, task_type: str | None = None) -> boo
     if _search(_ANALYSIS_RE, text) and not _search(_MUTATE_RE, text):
         return False
 
-    # Rule 3: code objects stay on the code path, unless they only modify a
-    # surface or control inside the action's own clause.
-    if _search(_CODE_RE, text) and not _act_on_ui(
-        text, (_NAV_STRONG_RE, _NAV_WEAK_RE, _MUTATE_CONTROL_RE, _MUTATE_SURFACE_RE)
-    ):
-        return False
-
-    # Read-back is an explicit request to observe live state.
+    # An explicit read-back only observes state, so it keeps narrow read-only
+    # permission even when the thing read back is code-shaped config.
     if _search(_READ_BACK_RE, text):
         return True
 
     # Building the artifact is code work even when the request also names a
     # surface to open; mixed requests keep the narrower authority.
     if _creates_ui_artifact(text):
+        return False
+
+    # Rule 3: classify every clause before granting authority. One clean
+    # navigation clause must not carry another clause's file, component or test
+    # work into a browser session.
+    if _code_blocks_authority(text):
         return False
 
     # Rule 4: the action must take the surface or control as its object.

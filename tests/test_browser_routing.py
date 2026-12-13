@@ -40,7 +40,6 @@ LIVE_UI_OPERATIONS = (
     "Delete the dashboard panel.",
     "Assign the role in the dashboard.",
     "Move the card to the next column in the dashboard.",
-    "Open the dashboard and update the user's role, then run the tests.",
     "Open the pull request dashboard and approve the PR.",
     "Open the dashboard and verify the test account is disabled.",
     "Open the dashboard and update the test data.",
@@ -116,6 +115,8 @@ CREATION_AS_IMPLEMENTATION = (
     "Build a dashboard.",
     "Create a login form.",
     "Build a browser-based settings component with a click handler.",
+    "Open the dashboard and implement a chart.",
+    "Build a chart for the dashboard.",
     "建立一個後台管理介面。",
 )
 
@@ -155,6 +156,7 @@ CODE_NOUN_AS_MODIFIER = (
 READ_BACK_REQUESTS = (
     "Read back the current role from the admin console.",
     "Read the role back from the admin console.",
+    "Read back the config from the dashboard.",
 )
 
 CONTROL_MUTATION_REQUESTS = (
@@ -167,6 +169,43 @@ CJK_LIVE_REQUESTS = (
     "切換控制台設定。",
     "在後台切換使用者角色。",
     "在後台新增使用者。",
+)
+
+# A payload transfer moves bytes between systems; the surface only names the
+# payload, so no live UI control is being operated.
+TRANSFER_REQUESTS = (
+    "Upload the dashboard export to S3.",
+    "Download the dashboard export to the local drive.",
+    "Save the dashboard export to a file.",
+    "Upload the dashboard screenshot to the CDN.",
+)
+
+# The same transfer behind an explicit navigation routes as a live UI operation.
+# That is a routing decision only; it does not approve moving the payload.
+TRANSFER_AFTER_NAVIGATION = ("Open the dashboard and upload the export to S3.",)
+
+# Any clause carrying source or test-execution work keeps the whole request off
+# the browser path. A clean navigation clause does not lend a later clause its
+# authority, and this set includes the case that used to route browser because
+# "then run the tests" was never classified.
+MIXED_NO_AUTHORITY = (
+    "Open the dashboard and delete the test file.",
+    "Go to the dashboard and edit the component code.",
+    "Open the dashboard and run the tests.",
+    "Open the dashboard and update the API schema.",
+    "Open the dashboard and update the config file.",
+    "Open the dashboard and update the user's role, then run the tests.",
+)
+
+# "set up" is a phrasal setup request, not "set a value"; least authority wins.
+LEAST_AUTHORITY_REQUESTS = ("Set up the dashboard.",)
+
+# A decision on a record is a UI action even though the record is code-shaped.
+DECISION_REQUESTS = ("Open the pull request dashboard and approve the PR.",)
+
+# A strong navigation verb with a prepositional object still names a live surface.
+NAVIGATION_WITH_PREPOSITIONAL_OBJECT = (
+    "Take a screenshot of the billing page in the portal.",
 )
 
 DOCUMENT_AND_ANALYSIS_REQUESTS = (
@@ -183,6 +222,7 @@ CONTRAST_PAIRS = (
     ("Open the dashboard settings file.", "Open the dashboard settings page."),
     ("Review the dashboard settings for security.", "Review the user role in the dashboard."),
     ("Read the dashboard settings documentation.", "Read back the settings from the console."),
+    ("Upload the dashboard export to S3.", "Open the dashboard and upload the export to S3."),
     ("建立一個後台管理介面。", "切換後台設定。"),
 )
 
@@ -205,6 +245,11 @@ class BrowserRoutingContrastTests(unittest.TestCase):
                 self.assertTrue(_is_browser(result), request)
                 self.assertEqual(result.route.recommended_agent, "browser-operator")
                 self.assertIn("browser", result.route.supporting_tools)
+                # A UI route must not carry tools that can write source.
+                self.assertFalse(
+                    {"git", "github", "git-branch"} & set(result.route.supporting_tools),
+                    f"browser route carried write tools: {result.route.supporting_tools}",
+                )
 
     def _assert_not_browser(self, requests):
         for request in requests:
@@ -242,6 +287,22 @@ class BrowserRoutingContrastTests(unittest.TestCase):
     def test_chinese_switching_is_a_ui_operation(self):
         self._assert_browser(CJK_LIVE_REQUESTS)
 
+    def test_mixed_clause_requests_get_no_browser_authority(self):
+        self._assert_not_browser(MIXED_NO_AUTHORITY)
+
+    def test_phrasal_setup_keeps_least_authority(self):
+        self._assert_not_browser(LEAST_AUTHORITY_REQUESTS)
+
+    def test_decision_on_a_record_is_a_ui_action(self):
+        self._assert_browser(DECISION_REQUESTS)
+
+    def test_navigation_with_a_prepositional_object_is_a_ui_operation(self):
+        self._assert_browser(NAVIGATION_WITH_PREPOSITIONAL_OBJECT)
+
+    def test_payload_transfers_are_not_ui_operations(self):
+        self._assert_not_browser(TRANSFER_REQUESTS)
+        self._assert_browser(TRANSFER_AFTER_NAVIGATION)
+
     def test_documents_and_judgements_are_not_ui_operations(self):
         self._assert_not_browser(DOCUMENT_AND_ANALYSIS_REQUESTS)
 
@@ -257,6 +318,8 @@ class BrowserRoutingContrastTests(unittest.TestCase):
             + CREATION_WITH_A_DESTINATION
             + CODE_OBJECT_REQUESTS
             + READ_BACK_REQUESTS
+            + TRANSFER_REQUESTS
+            + MIXED_NO_AUTHORITY
             + CJK_LIVE_REQUESTS
         )
         for request in requests:

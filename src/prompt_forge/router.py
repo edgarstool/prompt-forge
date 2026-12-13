@@ -25,6 +25,11 @@ _TOOLS_BY_TYPE = {
     "deterministic-tool": ["python", "powershell"],
 }
 
+# A browser session carries UI capability and nothing that can write source. The
+# intent's own tools stay only when they are read-only observers.
+_BROWSER_TOOLS = ("browser", "ui-read-back")
+_READ_ONLY_TOOLS = frozenset({"web-search"})
+
 def route_request(
     req: UserRequest,
     intent: IntentResult,
@@ -40,7 +45,11 @@ def route_request(
     # land on a browser operator rather than a coding agent by default.
     if looks_like_browser_operation(req.request, task_type):
         agent = "browser-operator"
-        tools = list(dict.fromkeys(tools + ["browser", "ui-read-back"]))
+        # Never hand a browser session the tools that write source or run repo
+        # operations: a UI route is capability-specific, not additive.
+        tools = list(
+            dict.fromkeys([t for t in tools if t in _READ_ONLY_TOOLS] + list(_BROWSER_TOOLS))
+        )
         rationale.append("capability=browser-operator")
         assumptions.append(
             "The task depends on browser/UI state; use an authorized browser operator and read the affected state back after mutation."
@@ -73,7 +82,7 @@ def route_request(
             "Secret values must stay on local deterministic tooling; do not send raw secrets to external LLMs."
         )
 
-    if task_type == "coding":
+    if task_type == "coding" and agent != "browser-operator":
         assumptions.append("Verify the repository identity, branch, working copy and write authority before coding.")
         if risk.requires_isolation:
             tools = list(dict.fromkeys(tools + ["git-branch"]))
