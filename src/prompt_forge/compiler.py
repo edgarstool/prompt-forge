@@ -113,6 +113,29 @@ def _looks_direct(text: str) -> bool:
     return question and not action and not _is_explicit_handoff(text)
 
 
+def explicitly_read_only(req: UserRequest) -> bool:
+    """Recognize explicit global/source write restrictions, not billing-only limits."""
+    patterns = (
+        r"\b(?:no|without)\s+(?:source|code|repository|repo|file)\s+(?:changes|writes|modifications)\b",
+        r"\b(?:do not|don't|must not)\s+(?:modify|edit|change|write to)\s+(?:(?:the|any)\s+)?(?:source|code|repository|repo|files)\b",
+        r"不(?:得|要)?(?:修改|變更)(?:程式碼|原始碼|代碼|檔案)",
+    )
+    if _contains("\n".join([req.request, *req.constraints]), patterns):
+        return True
+    # A feature can itself be read-only; that does not restrict its implementation.
+    markers = (r"\bread[ -]only\b", r"唯讀|只讀|只读")
+    if any(_contains(c, markers) and not _contains(c, (
+        r"\b(?:database|db|connection|dashboard|endpoint|api|view|feature)\b",
+    )) for c in req.constraints):
+        return True
+    return _contains(req.request, (
+        r"(?:^|[.;。；]\s*)read[ -]only(?:\s+(?:source|review|inspection|audit|task|mode))?(?=\s*[,.;:]|\s*$)",
+        r"\bread[ -]only\s*$",
+        r"(?:^|[，。；;]\s*)(?:僅|只|限)?(?:唯讀|只讀|只读)(?=\s*[,，。；;:]|\s*$|審查|檢查|調查)",
+        r"(?:review|inspect|audit|審查|檢查)\s+.{0,60}?(?:read[ -]only(?:\s+mode)?|唯讀|只讀|只读)(?=\s*[,.;，。；]|\s*$)",
+    ))
+
+
 def _execution_mode(req: UserRequest, intent: IntentResult) -> CompilationDecision:
     text = req.request.lower()
 
@@ -129,6 +152,9 @@ def _execution_mode(req: UserRequest, intent: IntentResult) -> CompilationDecisi
             should_compile=True,
             reasons=["recurring-or-unattended-trigger"],
         )
+
+    if explicitly_read_only(req):
+        return CompilationDecision("RESEARCH", True, ["explicit-read-only-boundary"])
 
     if _contains(text, (r"chrome", r"browser", r"dashboard", r"瀏覽器", r"網頁介面", r"\bui\b")):
         return CompilationDecision(
@@ -165,6 +191,8 @@ def _acceptance(decision: CompilationDecision, req: UserRequest, risk: RiskResul
         "Verify the actual consumption boundary when a runnable system or integration is involved.",
         f"Respect risk level `{risk.level}` and report a real blocker instead of inventing success.",
     ]
+    if explicitly_read_only(req):
+        checks.append("Verify observations using permitted read-only checks; report proposed changes, not applied changes.")
     if decision.execution_mode == "BROWSER_OPERATOR":
         checks.append("After the UI mutation, perform read-back from the affected page/state and confirm the intended value is visible.")
     if decision.execution_mode == "SCHEDULED_RUN":

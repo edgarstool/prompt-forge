@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from .compiler import explicitly_read_only
 from .schema import (
     HARD_EVAL_CHECKS,
     REQUIRED_PROMPT_SECTIONS,
@@ -62,8 +63,24 @@ def evaluate_prompt(
     scope_ok = ("In scope" in scope_txt or "包含" in scope_txt) and (
         "Out of scope" in scope_txt or "不包含" in scope_txt or "Out of scope" in text
     )
+    read_only = explicitly_read_only(req)
+    if read_only:
+        # Check generated positive directives, not the user's quoted goal or prohibitions.
+        active_scope = scope_txt.split("Out of scope:", 1)[0]
+        active_steps = "\n".join(
+            line for line in prompt.sections.get("Execution Task", "").splitlines()
+            if not re.match(r"^\s*1\. Preserve this outcome", line)
+        )
+        generated = active_scope + "\n" + active_steps + "\n" + prompt.sections.get("Write-back", "")
+        mutation = re.search(
+            r"\b(?:commit and push\b|git (?:commit|push)\b|(?:edit|modify|change|rewrite|patch) (?:the )?(?:source(?: files| code)?|code|repository|repo|files)|implement (?:a |the )?(?:minimal |smallest )?fix|make the smallest (?:relevant )?(?:code |useful authorized )?change|open/update PR|open (?:a |the )?(?:PR|pull request)|change only the intended|write back durable state|write-back meaningful decisions)\b",
+            generated, flags=re.I,
+        )
+        scope_ok = scope_ok and "read-only" in active_scope.lower() and not mutation and (
+            prompt.meta.get("execution_mode") not in {"BUILD", "DEBUG", "BROWSER_OPERATOR"}
+        )
     checks.append(
-        EvalCheck("Scope clarity", scope_ok, "Includes in/out scope." if scope_ok else "Scope incomplete.")
+        EvalCheck("Scope clarity", scope_ok, "Includes in/out scope and respects explicit read-only limits." if scope_ok else "Scope incomplete or contradicts explicit read-only limits.")
     )
 
     # 4 Validation
@@ -133,7 +150,7 @@ def evaluate_prompt(
         ) and ("Stop" in text or "停下" in text)
         detail = "High-risk controls present." if prop_ok else "High-risk controls incomplete."
     else:
-        prop_ok = risk.requires_isolation is False or (
+        prop_ok = explicitly_read_only(req) or risk.requires_isolation is False or (
             "branch" in text.lower() or "Isolation" in text
         )
         detail = "Medium-risk isolation/guidance proportional." if prop_ok else "Medium-risk controls weak."
@@ -153,6 +170,7 @@ def evaluate_prompt(
 
     score = sum(1 for c in checks if c.passed)
     hard_pass = all(c.passed for c in checks if c.name in HARD_EVAL_CHECKS)
+    hard_pass = hard_pass and (not read_only or scope_ok)
     passed = score >= 8 and hard_pass
 
     return EvalResult(
