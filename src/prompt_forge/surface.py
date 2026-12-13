@@ -1,185 +1,294 @@
-"""Detect work that operates a live web UI rather than implementing one."""
+"""Detect work that operates a live web UI rather than implementing one.
+
+Bounded contract. Browser authority is granted only for a high-confidence live
+UI action; anything ambiguous stays on the normal intent path, so a browser
+operator is never handed authority on a guess.
+
+The decision reduces to four rules:
+
+1. A UI surface must be named ("dashboard", "admin console", "browser", 後台).
+   Without a surface there is no browser operation, whatever else is present.
+2. Documents and analysis are not operations. A document noun (docs, guide,
+   report, summary, comparison) means the request reads or writes text, and a
+   judgement noun (security, audit, comparison) without a mutation means the
+   request asks for an opinion.
+3. Code and config objects are built, not clicked. A code noun that heads the
+   clause of an action (component, file, config, schema, validation, API) keeps
+   the request on the code path. A code noun that only modifies a surface or a
+   control ("pull request dashboard", "test account") locates the UI object and
+   does not.
+4. The action must take the surface or control as its object. Strong verbs
+   ("open", "click", "screenshot") may target a surface or a control; weak verbs
+   ("view", "check", "review") need a control, because a surface alone is as
+   likely to be the subject of a judgement. A create verb counts as
+   implementation only when the artifact is the thing created, not a location
+   ("build a dashboard" is code; "add a user in the dashboard" is an operation).
+
+Chinese has no word spacing and often puts the object before the verb, so CJK
+actions are matched by adjacency: a verb and a surface or control token within a
+short window on either side.
+"""
 
 from __future__ import annotations
 
 import re
 
-# A surface that can be either operated or implemented.
-_SURFACE = (
-    r"\b(?:browser|chromium|chrome|playwright|puppeteer|selenium)\b",
-    r"\bweb\s*ui\b",
-    r"\bui\b",
-    r"\bdashboards?\b",
-    r"\badmin\s+(?:console|panel)\b",
-    r"\b(?:control|management)\s+panel\b",
-    r"\bportal\b",
-    r"\bconsole\b",
-    r"瀏覽器",
-    r"網頁介面",
-    r"使用者介面",
-    r"前端介面",
-    r"控制台",
-    r"後台",
-)
+# --- surfaces ---------------------------------------------------------------
 
-# A document is a thing you open or read, not a UI you operate.
-_DOC_OBJECT = (
-    r"(?:readme|docs?|documentation|guide|manual|report|spec|changelog|"
-    r"release\s+notes|說明|文件|指南|報告|規格|手冊)"
+_SURFACE_EN = (
+    r"(?:browser|chromium|chrome|playwright|puppeteer|selenium|web\s*ui|ui|"
+    r"dashboards?|admin\s+(?:console|panel)|(?:control|management)\s+panel|"
+    r"portal|console)"
 )
+_SURFACE_ZH = r"(?:瀏覽器|網頁介面|使用者介面|前端介面|控制台|後台)"
+_SURFACE = r"(?:\b" + _SURFACE_EN + r"\b|" + _SURFACE_ZH + r")"
 
-# Things a person changes on a rendered screen.
-_UI_OBJECT = (
+# --- objects ----------------------------------------------------------------
+
+_UI_CONTROL_EN = (
     r"(?:settings?|fields?|forms?|buttons?|menus?|dialogs?|panels?|widgets?|"
     r"cards?|columns?|tabs?|toggles?|checkboxes?|dropdowns?|inputs?|filters?|"
     r"records?|users?|roles?|permissions?|values?|thresholds?|alerts?|flags?|"
-    r"accounts?|profiles?|members?|plans?|invoices?|pages?|screens?|views?|"
-    r"changes?|dashboards?|設定|欄位|按鈕|選單|角色|權限|使用者|數值|閾值|"
-    r"面板|卡片|旗標|開關|帳號|密碼|郵件)"
+    r"accounts?|profiles?|members?|requests?|access|pages?|screens?|views?|"
+    r"changes?|dashboards?)"
+)
+_UI_CONTROL_ZH = (
+    r"(?:設定|欄位|按鈕|選單|角色|權限|使用者|數值|閾值|面板|卡片|旗標|開關|"
+    r"帳號|密碼|頁面|清單|紀錄)"
+)
+_UI_CONTROL = r"(?:\b" + _UI_CONTROL_EN + r"\b|" + _UI_CONTROL_ZH + r")"
+
+_CODE_OBJECT_EN = (
+    r"(?:components?|handlers?|functions?|classes?|modules?|tests?|test\s+data|"
+    r"validation|api|schema|endpoint|repository|repo|codebase|code|source|"
+    r"config(?:\s+file)?|files?|pull\s+request|pr)"
+)
+_CODE_OBJECT_ZH = r"(?:程式碼|設定檔|原始碼|元件|模組|測試)"
+_CODE_OBJECT = r"(?:\b" + _CODE_OBJECT_EN + r"\b|" + _CODE_OBJECT_ZH + r")"
+
+_DOC_OBJECT_EN = (
+    r"(?:readme|docs?|documentation|guide|manual|report|summary|comparison|"
+    r"analysis|plan|proposal|spec|changelog|release\s+notes)"
+)
+_DOC_OBJECT_ZH = r"(?:說明|文件|指南|報告|摘要|比較|分析|規格|手冊)"
+_DOC_OBJECT = r"(?:\b" + _DOC_OBJECT_EN + r"\b|" + _DOC_OBJECT_ZH + r")"
+
+# A judgement noun: asks for an opinion rather than a state change.
+_ANALYSIS = (
+    r"\b(?:security|audit|analysis|compare|comparison|vendor|evaluation)\b|"
+    r"安全|稽核|分析|比較|評估"
 )
 
-# Actions that only make sense against a rendered UI, including inspection.
-_NAV_ACTION = (
-    r"(?:open(?![\s-]+source\b)|navigate(?:\s+to)?|go\s+to|visit|"
-    r"log(?:s|ged|ging)?\s+in|log\s+into|sign(?:s|ed|ing)?\s+in|"
-    r"click|tap|hover|drag|screenshot|capture|scrape|"
-    r"view|inspect|check|review|read|look\s+at|"
-    r"開啟|打開|登入|點選|點擊|截圖|讀回|查看|檢視|檢查)"
-)
+# --- actions ----------------------------------------------------------------
 
-# Actions that mutate state; these need a concrete UI object to count.
-_MUTATE_ACTION = (
-    r"(?:create|switch|enable|disable|configure|rename|assign|approve|reject|move|"
-    r"reset|save|apply|delete|remove|edit|change|update|set|toggle|fill|"
-    r"submit|upload|download|press|建立|改成|改為|調成|設定|調整|啟用|停用|"
-    r"刪除|新增|移除|重新命名|指派|核准|移動|修改|更改)"
+# Verbs that only make sense against a live surface or control.
+_NAV_STRONG_EN = (
+    r"(?:open(?![\s-]+source)|navigate(?:\s+to)?|go\s+to|visit|"
+    r"log(?:s|ged|ging)?\s+(?:in|into)|sign(?:s|ed|ing)?\s+in|"
+    r"click|tap|hover|drag|screenshot|capture|scrape)"
 )
+_NAV_STRONG_ZH = r"(?:開啟|打開|登入|點選|點擊|截圖)"
 
-# Creating a UI artifact is implementation, even if the same sentence also
-# mentions changing settings on it.
-_CREATE_VERB = (
-    r"(?:build|create|add|implement|migrate|develop|write|scaffold|refactor|"
-    r"建立|新增|實作|實做|遷移|重構|撰寫)"
+# Look-at verbs: they take an abstract object as readily as a control.
+_NAV_WEAK_EN = r"(?:view|inspect|check|review|read|look\s+at)"
+_NAV_WEAK_ZH = r"(?:查看|檢視|檢查)"
+
+_READ_BACK = r"\bread\b.{0,40}\bback\b|讀回"
+
+_MUTATE_EN = (
+    r"(?:create|add|switch|enable|disable|configure|rename|assign|approve|"
+    r"reject|move|reset|save|apply|delete|remove|edit|change|update|set|"
+    r"toggle|fill|submit|upload|download|press)"
 )
+_MUTATE_ZH = (
+    r"(?:建立|新增|切換|切成|改成|改為|調成|設定|調整|啟用|停用|刪除|移除|"
+    r"重新命名|指派|核准|移動|修改|更改)"
+)
+_MUTATE_ACTION = r"(?:\b" + _MUTATE_EN + r"\b|" + _MUTATE_ZH + r")"
+
+_CREATE_VERB_EN = (
+    r"(?:build|create|add|implement|migrate|develop|write|scaffold|refactor)"
+)
+_CREATE_VERB_ZH = r"(?:建立|新增|實作|實做|遷移|重構|撰寫)"
+_CREATE_VERB = r"(?:\b" + _CREATE_VERB_EN + r"\b|" + _CREATE_VERB_ZH + r")"
 
 _ARTIFACT = (
     r"(?:\bui\b|\bweb\s*ui\b|\bdashboards?\b|\bpages?\b|\bscreens?\b|\bviews?\b|"
-    r"\binterfaces?\b|\bcomponents?\b|\bapps?\b|\bapplications?\b|\bfrontend\b|"
-    r"介面|控制台|後台|前端)"
+    r"\binterfaces?\b|\bcomponents?\b|\bforms?\b|\bapps?\b|\bapplications?\b|"
+    r"\bfrontend\b|介面|控制台|後台|前端)"
 )
 
-_SURFACE_RE = "|".join(_SURFACE)
-_TARGET_RE = _SURFACE_RE + "|" + _UI_OBJECT
+# --- compiled matchers ------------------------------------------------------
 
-# A navigation verb binds to the surface or control it names, allowing a short
-# noun phrase ("the admin console", "the user role") before the target.
-_NAV_TARGET = re.compile(
-    _NAV_ACTION
-    + r"\s+(?:(?:the|a|an|this|that|my|your|our|its)\s+)?(?:[\w.'’-]+\s+){0,2}?"
-    + r"(?:" + _TARGET_RE + r")",
+_ARTICLE = r"(?:(?:the|a|an|this|that|my|your|our|its)\s+)?"
+_WORD = r"(?:[\w.'’-]+\s+)"
+_TARGET = _ARTICLE + _WORD + r"{0,2}?"
+
+_SURFACE_RE = re.compile(_SURFACE, flags=re.IGNORECASE)
+_UI_CONTROL_RE = re.compile(_UI_CONTROL, flags=re.IGNORECASE)
+_CODE_RE = re.compile(_CODE_OBJECT, flags=re.IGNORECASE)
+_DOC_RE = re.compile(_DOC_OBJECT, flags=re.IGNORECASE)
+_ANALYSIS_RE = re.compile(_ANALYSIS, flags=re.IGNORECASE)
+_MUTATE_RE = re.compile(_MUTATE_ACTION, flags=re.IGNORECASE)
+_ARTIFACT_RE = re.compile(_ARTIFACT, flags=re.IGNORECASE)
+_CREATE_RE = re.compile(_CREATE_VERB, flags=re.IGNORECASE)
+
+_NAV_STRONG_RE = re.compile(
+    r"\b" + _NAV_STRONG_EN + r"\b\s+" + _TARGET + r"(?:" + _SURFACE + "|" + _UI_CONTROL + ")",
+    flags=re.IGNORECASE,
+)
+_NAV_WEAK_RE = re.compile(
+    r"\b" + _NAV_WEAK_EN + r"\b\s+" + _TARGET + r"(?:" + _UI_CONTROL + ")",
+    flags=re.IGNORECASE,
+)
+_MUTATE_CONTROL_RE = re.compile(
+    _MUTATE_ACTION + r"\s+" + _TARGET + r"(?:" + _UI_CONTROL + ")",
+    flags=re.IGNORECASE,
+)
+_MUTATE_SURFACE_RE = re.compile(
+    _MUTATE_ACTION + r"\s+" + _TARGET.replace("{0,2}", "{0,4}") + r"(?:" + _SURFACE + ")",
+    flags=re.IGNORECASE,
+)
+_READ_BACK_RE = re.compile(_READ_BACK, flags=re.IGNORECASE)
+_NAV_ANY_RE = re.compile(
+    r"\b(?:" + _NAV_STRONG_EN + r"|" + _NAV_WEAK_EN + r")\b|"
+    + _NAV_STRONG_ZH + r"|" + _NAV_WEAK_ZH,
     flags=re.IGNORECASE,
 )
 
-# Mutation may name a control or just locate the change at a surface.
-_MUTATE_CONTROL = re.compile(
-    _MUTATE_ACTION + r"\s+(?:(?:the|a|an|this|that|my|your|our|its)\s+)?"
-    r"(?:[\w.'’-]+\s+){0,2}?(?:" + _UI_OBJECT + r")",
-    flags=re.IGNORECASE,
+_CJK_VERB_RE = re.compile(
+    r"(?:" + _MUTATE_ZH + r"|" + _NAV_STRONG_ZH + r"|" + _NAV_WEAK_ZH + r")"
 )
-_MUTATE_SURFACE = re.compile(
-    _MUTATE_ACTION + r"\s+(?:(?:the|a|an|this|that|my|your|our|its)\s+)?"
-    r"(?:[\w.'’-]+\s+){0,4}?(?:" + _SURFACE_RE + r")",
-    flags=re.IGNORECASE,
-)
+_WEAK_ZH_RE = re.compile(_NAV_WEAK_ZH)
 
-_DOC_BEFORE_SURFACE = re.compile(
-    r"(?:" + _DOC_OBJECT + r")\s+(?:for|of|about)\s+(?:the\s+|a\s+)?(?:" + _SURFACE_RE + r")",
-    flags=re.IGNORECASE,
-)
-
-_SURFACE_COMPOUND = re.compile(
-    r"(?:" + _SURFACE_RE + r")\s+(?:component|file|code|test|source)",
-    flags=re.IGNORECASE,
-)
+# Chinese adjacency windows, in characters.
+_ZH_WINDOW = 14
+_CLAUSE_EDGE = re.compile(r"\b(?:and|then)\b|[,;，。]")
 
 
-def _search(text: str, pattern: str) -> bool:
-    return re.search(pattern, text, flags=re.IGNORECASE) is not None
+def _search(pattern: re.Pattern[str], text: str) -> bool:
+    return pattern.search(text) is not None
+
+
+def _clause_start(text: str, pos: int) -> int:
+    start = 0
+    for edge in _CLAUSE_EDGE.finditer(text[:pos]):
+        start = edge.end()
+    return start
 
 
 def _creates_ui_artifact(text: str) -> bool:
-    # The artifact must be what is being created: stop at a locating phrase
-    # such as "create a user in the admin dashboard".
-    return re.search(
-        _CREATE_VERB + r"\s+(?:(?!\bin\b|\bon\b|\bto\b|\bfor\b).){0,30}?" + _ARTIFACT,
-        text,
-        flags=re.IGNORECASE,
-    ) is not None
+    """True when a create verb's direct object is the UI artifact itself.
+
+    A locative or a content noun between verb and artifact ("a user in the
+    dashboard", "a report about the dashboard") means the artifact is where
+    something happens, not what is being built. A navigation verb earlier in the
+    same clause ("open the repo and build a dashboard") still leaves the artifact
+    as the thing built, because the clause split keeps them separate.
+    """
+    for create in _CREATE_RE.finditer(text):
+        if _NAV_ANY_RE.search(text[_clause_start(text, create.start()):create.start()]):
+            continue
+        tail = text[create.end():create.end() + 50]
+        artifact = _ARTIFACT_RE.search(tail)
+        if not artifact:
+            continue
+        if re.search(
+            r"\b(?:in|on|about|of|for|inside)\b", tail[:artifact.start()], flags=re.IGNORECASE
+        ):
+            continue
+        if _DOC_RE.search(tail[artifact.end():artifact.end() + 30]):
+            continue
+        return True
+    return False
 
 
 def looks_like_ui_implementation(text: str) -> bool:
-    """Return True when the request asks to build a UI artifact.
+    """True when the request builds a UI artifact rather than driving one.
 
-    This is deliberately independent of the upstream intent label: a sentence
-    like "Create a dashboard and update the user role" is implementation work
-    even when the classifier called it research. The create verb must open the
-    request so a research question ("how to build a dashboard") stays research.
+    Independent of the upstream intent label, so "build a dashboard UI" from a
+    research-labelled intent still reaches a coding agent.
     """
-    return re.search(
-        r"^\s*(?:(?:please|can you|could you|would you)\s+)?"
-        + _CREATE_VERB
-        + r"\s*.{0,60}"
-        + _ARTIFACT,
-        text,
-        flags=re.IGNORECASE,
-    ) is not None
+    return _creates_ui_artifact(text)
+
+
+def _clause(text: str, pos: int) -> tuple[int, int]:
+    """Bounds of the clause holding pos, so a later clause's nouns do not
+    change what this action operates on."""
+    start = _clause_start(text, pos)
+    edge = _CLAUSE_EDGE.search(text, pos)
+    return start, edge.start() if edge else len(text)
+
+
+def _clause_has_code_head(text: str, start: int, end: int) -> bool:
+    """True when a code noun in the clause heads an object there.
+
+    A code noun immediately followed by a surface or control noun is a modifier
+    ("pull request dashboard", "test account"), and the UI object stays the
+    object of the action.
+    """
+    for code in _CODE_RE.finditer(text, start, end):
+        after = text[code.end():code.end() + 16].lstrip()
+        if _SURFACE_RE.match(after) or _UI_CONTROL_RE.match(after):
+            continue
+        return True
+    return False
+
+
+def _act_on_ui(text: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
+    """True when an action matches and its clause carries no code object."""
+    for pattern in patterns:
+        for action in pattern.finditer(text):
+            if not _clause_has_code_head(text, *_clause(text, action.start())):
+                return True
+    return False
+
+
+def _cjk_operation(text: str) -> bool:
+    """Chinese actions bind by adjacency rather than by word order."""
+    for verb in _CJK_VERB_RE.finditer(text):
+        window = text[max(0, verb.start() - _ZH_WINDOW):verb.end() + _ZH_WINDOW]
+        if _search(_UI_CONTROL_RE, window):
+            return True
+        if _WEAK_ZH_RE.fullmatch(verb.group(0)):
+            continue
+        if _search(_SURFACE_RE, window):
+            return True
+    return False
 
 
 def looks_like_browser_operation(text: str, task_type: str | None = None) -> bool:
-    """Return True only when the request drives an existing web UI.
-
-    The decision is an action/object pair, not a keyword count: a navigation or
-    inspection action must bind to the surface it names, a mutating action must
-    target a concrete control, and a surface noun used to qualify a document is
-    not a UI. Creating a UI artifact stays on the coding path.
-    """
-    if not _search(text, _SURFACE_RE):
+    # Rule 1: a named surface is required.
+    if not _search(_SURFACE_RE, text):
         return False
 
-    doc = re.search(r"(?:" + _SURFACE_RE + r")\s+(?:user\s+|api\s+)?" + _DOC_OBJECT + r"\b",
-                    text, flags=re.IGNORECASE)
-    if doc:
-        masked = text[:doc.start()] + " " * (doc.end() - doc.start()) + text[doc.end():]
-        if not _search(masked, _SURFACE_RE):
-            return False
-        text = masked
+    # Rule 2: documents and judgements are not operations.
+    if _search(_DOC_RE, text):
+        return False
+    if _search(_ANALYSIS_RE, text) and not _search(_MUTATE_RE, text):
+        return False
 
-    doc = _DOC_BEFORE_SURFACE.search(text)
-    if doc:
-        masked = text[:doc.start()] + " " * (doc.end() - doc.start()) + text[doc.end():]
-        if not _search(masked, _SURFACE_RE):
-            return False
-        text = masked
+    # Rule 3: code objects stay on the code path, unless they only modify a
+    # surface or control inside the action's own clause.
+    if _search(_CODE_RE, text) and not _act_on_ui(
+        text, (_NAV_STRONG_RE, _NAV_WEAK_RE, _MUTATE_CONTROL_RE, _MUTATE_SURFACE_RE)
+    ):
+        return False
 
-    nav = _NAV_TARGET.search(text)
-    if nav and not _SURFACE_COMPOUND.search(text[nav.start():nav.end() + 12]):
+    # Read-back is an explicit request to observe live state.
+    if _search(_READ_BACK_RE, text):
         return True
 
+    # Building the artifact is code work even when the request also names a
+    # surface to open; mixed requests keep the narrower authority.
     if _creates_ui_artifact(text):
         return False
 
-    mutate = _MUTATE_CONTROL.search(text)
-    if mutate:
-        return True
-    mutate = _MUTATE_SURFACE.search(text)
-    if mutate and not _SURFACE_COMPOUND.search(text[mutate.start():mutate.end() + 12]):
+    # Rule 4: the action must take the surface or control as its object.
+    if _act_on_ui(text, (_NAV_STRONG_RE, _NAV_WEAK_RE)):
         return True
 
-    # Chinese often puts the object before the verb ("把控制台設定改成…").
-    for m in re.finditer(_MUTATE_ACTION, text, flags=re.IGNORECASE):
-        if re.search(r"[\u4e00-\u9fff]", m.group(0)):
-            before = text[max(0, m.start() - 30):m.start()]
-            if _search(before, _UI_OBJECT) or _search(before, _SURFACE_RE):
-                return True
+    if _act_on_ui(text, (_MUTATE_CONTROL_RE, _MUTATE_SURFACE_RE)):
+        return True
 
-    return False
+    return _cjk_operation(text)

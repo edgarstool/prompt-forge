@@ -111,5 +111,169 @@ class BrowserRoutingTests(unittest.TestCase):
                 )
 
 
+# A create verb is implementation only when the artifact is the thing created.
+CREATION_AS_IMPLEMENTATION = (
+    "Build a dashboard.",
+    "Create a login form.",
+    "Build a browser-based settings component with a click handler.",
+    "建立一個後台管理介面。",
+)
+
+# The same verb with a destination: the artifact is where the record lives.
+CREATION_WITH_A_DESTINATION = (
+    "Add a user in the admin console.",
+    "Add a new user in the dashboard.",
+    "Create a new role in the dashboard.",
+    "Create a new record in the dashboard.",
+    "Create a user in the admin dashboard.",
+)
+
+# A document or a comparison is written, not operated.
+CONTENT_REQUESTS = (
+    "Create a report about the dashboard.",
+    "Write a summary of the dashboard.",
+    "Build a dashboard vendor comparison.",
+    "Write a guide for the dashboard.",
+)
+
+# A code or config object heads the clause, so the work is code, not clicks.
+CODE_OBJECT_REQUESTS = (
+    "Rename the dashboard component.",
+    "Delete the dashboard file.",
+    "Update the dashboard settings in the config file.",
+    "Open the dashboard settings file.",
+    "Update the user validation logic in the dashboard.",
+    "Edit the dashboard field mapping in the schema.",
+)
+
+# The code noun only modifies the UI object, so the operation stands.
+CODE_NOUN_AS_MODIFIER = (
+    "Open the pull request dashboard and approve the PR.",
+    "Open the dashboard and verify the test account is disabled.",
+)
+
+READ_BACK_REQUESTS = (
+    "Read back the current role from the admin console.",
+    "Read the role back from the admin console.",
+)
+
+CONTROL_MUTATION_REQUESTS = (
+    "Approve the request in the admin console.",
+    "Add a new role in the admin console.",
+)
+
+CJK_LIVE_REQUESTS = (
+    "切換後台設定。",
+    "切換控制台設定。",
+    "在後台切換使用者角色。",
+    "在後台新增使用者。",
+)
+
+DOCUMENT_AND_ANALYSIS_REQUESTS = (
+    "Open the dashboard documentation in Chrome.",
+    "Read the dashboard settings documentation.",
+    "Review the dashboard settings for security.",
+)
+
+# Each pair is the same surface with one cue changed; only the second is live UI.
+CONTRAST_PAIRS = (
+    ("Build a dashboard.", "Add a user in the admin console."),
+    ("Create a dashboard and update the user role.", "Create a user in the admin dashboard."),
+    ("Rename the dashboard component.", "Rename the dashboard widget."),
+    ("Open the dashboard settings file.", "Open the dashboard settings page."),
+    ("Review the dashboard settings for security.", "Review the user role in the dashboard."),
+    ("Read the dashboard settings documentation.", "Read back the settings from the console."),
+    ("建立一個後台管理介面。", "切換後台設定。"),
+)
+
+
+def _run(request):
+    return run_pipeline({"request": request})
+
+
+def _is_browser(result):
+    return result.composition.meta["execution_mode"] == "BROWSER_OPERATOR"
+
+
+class BrowserRoutingContrastTests(unittest.TestCase):
+    """One test per routing rule, each with its opposite case."""
+
+    def _assert_browser(self, requests):
+        for request in requests:
+            with self.subTest(request=request):
+                result = _run(request)
+                self.assertTrue(_is_browser(result), request)
+                self.assertEqual(result.route.recommended_agent, "browser-operator")
+                self.assertIn("browser", result.route.supporting_tools)
+
+    def _assert_not_browser(self, requests):
+        for request in requests:
+            with self.subTest(request=request):
+                result = _run(request)
+                self.assertFalse(_is_browser(result), request)
+                self.assertNotEqual(result.route.recommended_agent, "browser-operator")
+                self.assertNotIn("browser", result.route.supporting_tools)
+
+    def test_creation_of_the_artifact_is_implementation(self):
+        for request in CREATION_AS_IMPLEMENTATION:
+            with self.subTest(request=request):
+                result = _run(request)
+                self.assertEqual(result.composition.meta["execution_mode"], "BUILD")
+                self.assertEqual(result.route.recommended_agent, "codex")
+
+    def test_creation_at_a_destination_is_a_ui_operation(self):
+        self._assert_browser(CREATION_WITH_A_DESTINATION)
+
+    def test_documents_and_comparisons_are_not_ui_operations(self):
+        self._assert_not_browser(CONTENT_REQUESTS)
+
+    def test_code_objects_stay_off_the_browser_path(self):
+        self._assert_not_browser(CODE_OBJECT_REQUESTS)
+
+    def test_code_noun_modifier_keeps_the_ui_operation(self):
+        self._assert_browser(CODE_NOUN_AS_MODIFIER)
+
+    def test_english_read_back_is_a_ui_operation(self):
+        self._assert_browser(READ_BACK_REQUESTS)
+
+    def test_control_mutations_are_ui_operations(self):
+        self._assert_browser(CONTROL_MUTATION_REQUESTS)
+
+    def test_chinese_switching_is_a_ui_operation(self):
+        self._assert_browser(CJK_LIVE_REQUESTS)
+
+    def test_documents_and_judgements_are_not_ui_operations(self):
+        self._assert_not_browser(DOCUMENT_AND_ANALYSIS_REQUESTS)
+
+    def test_contrast_pairs_differ_on_the_changed_cue(self):
+        for buildable, live in CONTRAST_PAIRS:
+            with self.subTest(pair=(buildable, live)):
+                self.assertFalse(_is_browser(_run(buildable)), buildable)
+                self.assertTrue(_is_browser(_run(live)), live)
+
+    def test_repeated_runs_are_stable(self):
+        requests = (
+            CREATION_AS_IMPLEMENTATION
+            + CREATION_WITH_A_DESTINATION
+            + CODE_OBJECT_REQUESTS
+            + READ_BACK_REQUESTS
+            + CJK_LIVE_REQUESTS
+        )
+        for request in requests:
+            with self.subTest(request=request):
+                first, second = _run(request), _run(request)
+                self.assertEqual(
+                    first.composition.meta["execution_mode"],
+                    second.composition.meta["execution_mode"],
+                )
+                self.assertEqual(
+                    first.route.recommended_agent, second.route.recommended_agent
+                )
+                self.assertEqual(
+                    first.composition.sections["Execution Task"],
+                    second.composition.sections["Execution Task"],
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
