@@ -152,7 +152,8 @@ Prompt Forge 不要求每份輸出都塞滿所有欄位。**Complexity belongs i
 PR / `master` 會跑完整 unittest suite。v0.2 compiler/router regression cases 包含：
 
 - Codex coding handoff → `BUILD`
-- authenticated dashboard task → `BROWSER_OPERATOR`
+- authenticated live dashboard/UI operation → `BROWSER_OPERATOR`
+- dashboard/UI implementation or research (no live UI action) → `BUILD` / `RESEARCH`, not `BROWSER_OPERATOR`
 - recurring agent task → `SCHEDULED_RUN`
 - simple factual question → `DIRECT` / no handoff
 - semantic-slot separation + truth-state preservation

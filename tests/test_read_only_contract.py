@@ -34,7 +34,8 @@ class ReadOnlyContractTests(unittest.TestCase):
         self.assertTrue(result.evaluation.passed)
     def test_read_only_feature_is_not_read_only_authority(self):
         result = run_pipeline({"request": "給 Codex 一個任務，建立 read-only dashboard UI 並測試。"})
-        self.assertEqual(result.composition.meta["execution_mode"], "BROWSER_OPERATOR")
+        # The feature is read-only, but implementing it is still a build task.
+        self.assertEqual(result.composition.meta["execution_mode"], "BUILD")
 
     def test_explicit_read_only_scheduled_task_does_not_write(self):
         result = run_pipeline({"request": "每小時排程檢查 repo", "constraints": ["唯讀"]})

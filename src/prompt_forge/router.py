@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import re
-
 from .codebase_router import resolve_codebase
 from .schema import IntentResult, RiskResult, RouteResult, UserRequest
+from .surface import looks_like_browser_operation
 
 # Default agent map for local validation. Not a product lock-in.
 _AGENT_BY_TYPE = {
@@ -26,20 +25,6 @@ _TOOLS_BY_TYPE = {
     "deterministic-tool": ["python", "powershell"],
 }
 
-_BROWSER_PATTERNS = (
-    r"\bchrome\b",
-    r"\bbrowser\b",
-    r"dashboard",
-    r"瀏覽器",
-    r"網頁介面",
-    r"\bui\b",
-)
-
-
-def _looks_like_browser_work(text: str) -> bool:
-    return any(re.search(pattern, text, flags=re.IGNORECASE) for pattern in _BROWSER_PATTERNS)
-
-
 def route_request(
     req: UserRequest,
     intent: IntentResult,
@@ -53,7 +38,7 @@ def route_request(
 
     # Route by capability before brand. Authenticated/cross-page UI work should
     # land on a browser operator rather than a coding agent by default.
-    if _looks_like_browser_work(req.request):
+    if looks_like_browser_operation(req.request, task_type):
         agent = "browser-operator"
         tools = list(dict.fromkeys(tools + ["browser", "ui-read-back"]))
         rationale.append("capability=browser-operator")
