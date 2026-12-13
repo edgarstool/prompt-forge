@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .codebase_router import resolve_codebase
 from .schema import IntentResult, RiskResult, RouteResult, UserRequest
-from .surface import looks_like_browser_operation
+from .surface import looks_like_browser_operation, looks_like_ui_implementation
 
 # Default agent map for local validation. Not a product lock-in.
 _AGENT_BY_TYPE = {
@@ -44,6 +44,16 @@ def route_request(
         rationale.append("capability=browser-operator")
         assumptions.append(
             "The task depends on browser/UI state; use an authorized browser operator and read the affected state back after mutation."
+        )
+    elif looks_like_ui_implementation(req.request):
+        agent = "codex"
+        tools = ["git", "github"]
+        rationale.append("capability=ui-implementation")
+        assumptions.append(
+            "Building a UI artifact is code work; use a coding agent rather than a browser operator."
+        )
+        assumptions.append(
+            "Verify the repository identity, branch, working copy and write authority before coding."
         )
 
     # An explicit preferred executor remains a user preference, provided no

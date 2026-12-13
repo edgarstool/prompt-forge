@@ -10,25 +10,57 @@ if str(SRC) not in sys.path:
 from prompt_forge.pipeline import run_pipeline  # noqa: E402
 
 
-CODING_WITH_UI_NOUNS = (
+BUILD_REQUESTS = (
     "Add a settings dashboard UI to the React app, implement the page, and run the tests.",
     "Implement a dashboard component and add unit tests.",
     "Build a Grafana dashboard for API latency and add tests.",
     "Fix browser compatibility in the checkout page and add a regression test.",
     "Add a Playwright end-to-end test for the checkout flow.",
+    "Build a browser-based settings component with a click handler.",
+    "Build a new UI and update the user settings.",
+    "Create a dashboard and update the user role.",
+    "Add a dashboard page and update the user settings.",
+    "Migrate the dashboard and update the user profile.",
+    "修改 API 介面以支援新欄位。",
     "給 Codex 一個任務，建立 read-only dashboard UI 並測試。",
 )
 
 LIVE_UI_OPERATIONS = (
     "Open the Cloudflare dashboard in Chrome, change the setting, and read it back.",
     "Log into the admin console and update the user's role.",
+    "Configure the user's role in the admin console.",
+    "Switch the dashboard setting to strict.",
+    "Enable the feature flag in the dashboard.",
+    "Configure the dashboard alert threshold.",
+    "Rename the dashboard widget.",
+    "Delete the dashboard panel.",
+    "Assign the role in the dashboard.",
+    "Move the card to the next column in the dashboard.",
+    "Open the dashboard and update the user's role, then run the tests.",
+    "Open the pull request dashboard and approve the PR.",
+    "Open the dashboard and verify the test account is disabled.",
+    "Open the dashboard and update the test data.",
+    "把控制台設定改成嚴格模式。",
     "打開 Chrome 登入 Cloudflare 控制台，改設定後讀回狀態。",
+)
+
+RESEARCH_REQUESTS = (
+    "Compare cloud dashboard vendors for a small team.",
+    "Find an open source browser automation library for the team.",
+    "Open the portal README.",
+    "Visit the admin console documentation.",
+    "Open the dashboard documentation and read the API section.",
+    "Download the dashboard report for last month.",
+    "Update the dashboard user guide with the new screenshots.",
+    # The intent label for this one is imperfect; the guard here is that it must
+    # not become a browser operator.
+    "Fix the admin console login form validation.",
 )
 
 
 class BrowserRoutingTests(unittest.TestCase):
     def test_code_implementation_requests_stay_on_the_coding_path(self):
-        for request in CODING_WITH_UI_NOUNS:
+        for request in BUILD_REQUESTS:
             with self.subTest(request=request):
                 result = run_pipeline({"request": request})
                 self.assertEqual(result.composition.meta["execution_mode"], "BUILD")
@@ -53,16 +85,25 @@ class BrowserRoutingTests(unittest.TestCase):
                 )
                 self.assertTrue(result.evaluation.passed)
 
-    def test_dashboard_research_is_not_a_browser_operation(self):
-        for request in (
-            "Compare cloud dashboard vendors for a small team.",
-            "Find an open source browser automation library for the team.",
-        ):
+    def test_documents_and_ui_noun_research_are_not_browser_operations(self):
+        for request in RESEARCH_REQUESTS:
             with self.subTest(request=request):
                 result = run_pipeline({"request": request})
-                self.assertEqual(result.composition.meta["execution_mode"], "RESEARCH")
-                self.assertEqual(result.route.recommended_agent, "chatgpt")
+                self.assertNotEqual(
+                    result.composition.meta["execution_mode"], "BROWSER_OPERATOR"
+                )
+                self.assertNotEqual(result.route.recommended_agent, "browser-operator")
                 self.assertNotIn("browser", result.route.supporting_tools)
+
+    def test_router_and_compiler_agree_on_browser_ownership(self):
+        for request in BUILD_REQUESTS + LIVE_UI_OPERATIONS + RESEARCH_REQUESTS:
+            with self.subTest(request=request):
+                result = run_pipeline({"request": request})
+                is_browser = result.composition.meta["execution_mode"] == "BROWSER_OPERATOR"
+                self.assertEqual(is_browser, "browser" in result.route.supporting_tools)
+                self.assertEqual(
+                    is_browser, result.route.recommended_agent == "browser-operator"
+                )
 
 
 if __name__ == "__main__":

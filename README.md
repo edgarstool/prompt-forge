@@ -153,7 +153,7 @@ PR / `master` 會跑完整 unittest suite。v0.2 compiler/router regression case
 
 - Codex coding handoff → `BUILD`
 - authenticated live dashboard/UI operation → `BROWSER_OPERATOR`
-- dashboard/UI implementation or research (no live UI action) → `BUILD` / `RESEARCH`, not `BROWSER_OPERATOR`
+- dashboard/UI implementation or research (no live UI action) → `BUILD` / `RESEARCH`, not `BROWSER_OPERATOR`; opening a UI's README or docs is reading, not operating it
 - recurring agent task → `SCHEDULED_RUN`
 - simple factual question → `DIRECT` / no handoff
 - semantic-slot separation + truth-state preservation
