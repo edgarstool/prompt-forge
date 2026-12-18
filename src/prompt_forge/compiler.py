@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 import re
 
 from .schema import ContextPolicyResult, IntentResult, RiskResult, RouteResult, UserRequest
+from .surface import looks_like_browser_operation, looks_like_ui_implementation
 
 EXECUTION_MODES = (
     "DIRECT",
@@ -156,16 +157,16 @@ def _execution_mode(req: UserRequest, intent: IntentResult) -> CompilationDecisi
     if explicitly_read_only(req):
         return CompilationDecision("RESEARCH", True, ["explicit-read-only-boundary"])
 
-    if _contains(text, (r"chrome", r"browser", r"dashboard", r"瀏覽器", r"網頁介面", r"\bui\b")):
+    if looks_like_browser_operation(req.request, intent.task_type):
         return CompilationDecision(
             execution_mode="BROWSER_OPERATOR",
             should_compile=True,
             reasons=["authenticated-or-cross-page-ui-work"],
         )
 
-    if intent.task_type == "coding":
+    if intent.task_type == "coding" or looks_like_ui_implementation(req.request):
         mode = "DEBUG" if _contains(text, (r"debug", r"root cause", r"為什麼.*壞", r"查.*原因")) else "BUILD"
-        return CompilationDecision(mode, True, [f"task-type={intent.task_type}"])
+        return CompilationDecision(mode, True, [f"task-type={intent.task_type}", "ui-creation-intent"])
 
     if intent.task_type == "research":
         return CompilationDecision("RESEARCH", True, ["research-intent"])

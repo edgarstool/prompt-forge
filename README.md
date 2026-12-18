@@ -158,7 +158,13 @@ Prompt Forge 不要求每份輸出都塞滿所有欄位。**Complexity belongs i
 PR / `master` 會跑完整 unittest suite。v0.2 compiler/router regression cases 包含：
 
 - Codex coding handoff → `BUILD`
-- authenticated dashboard task → `BROWSER_OPERATOR`
+- authenticated live dashboard/UI operation → `BROWSER_OPERATOR`
+- dashboard/UI implementation or research (no live UI action) → `BUILD` / `RESEARCH`, not `BROWSER_OPERATOR`; opening a UI's README or docs is reading, not operating it
+- 瀏覽器路由刻意保守：請求只要混有程式碼、文件或分析訊號，就留在 `BUILD` / `RESEARCH`，不會取得 live browser 授權
+- 混合請求逐句分類：任何一句涉及原始碼、元件、檔案、設定或跑測試，整份請求都不會取得瀏覽器權限；一句乾淨的導覽不會把另一句的改碼或跑測試帶進瀏覽器 session
+- 瀏覽器路由只帶 UI 能力（`browser`、`ui-read-back`，加上唯讀的 `web-search`），不帶 `git` / `github` / `git-branch` 等可寫入原始碼的工具
+- 例外兩種：對紀錄做核准／拒絕（`approve the PR` 這類 UI 決策，不是改原始碼），以及明確要求讀回（read-back）；read-back 只取得較窄的唯讀權限
+- 語意無法可靠切分時一律取最小權限：寧可留在 `BUILD` / `RESEARCH` 或轉人工，不同時發給兩套權限
 - recurring agent task → `SCHEDULED_RUN`
 - simple factual question → `DIRECT` / no handoff
 - semantic-slot separation + truth-state preservation
