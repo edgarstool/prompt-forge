@@ -65,7 +65,13 @@ def cmd_run(args: argparse.Namespace) -> int:
             "constraints": args.constraint or [],
         }
     result = run_pipeline(payload)
-    _print_stage_summary(result)
+    if getattr(args, "one_paste", False):
+        mobile = result.composition.meta.get("one_paste")
+        if not mobile:
+            return 2
+        print(mobile)
+    else:
+        _print_stage_summary(result)
     if args.show_prompt:
         print("\n=== Composed Prompt ===\n")
         print(result.composition.rendered)
@@ -73,7 +79,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         out = Path(args.json_out)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"\nWrote JSON artifact: {out}")
+        if not getattr(args, "one_paste", False):
+            print(f"\nWrote JSON artifact: {out}")
     return 0 if result.evaluation.passed else 2
 
 
@@ -186,7 +193,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--agent", dest="agent", default=None)
     run_p.add_argument("--context", action="append", default=[])
     run_p.add_argument("--constraint", action="append", default=[])
-    run_p.add_argument("--show-prompt", action="store_true")
+    display = run_p.add_mutually_exclusive_group()
+    display.add_argument("--show-prompt", action="store_true")
+    display.add_argument("--one-paste", action="store_true", help="Print only the mobile handoff")
     run_p.add_argument("--json-out", default=None)
     run_p.set_defaults(func=cmd_run)
 

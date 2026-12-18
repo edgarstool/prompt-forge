@@ -1,5 +1,11 @@
 # Prompt Forge
 
+### 手機一鍵貼上
+
+`python -m prompt_forge run --request "改善 Hermes 登入速度" --one-paste`
+
+整段輸出可直接貼入代理對話框。CLI 預設報告不變。編譯通過時，MCP 與 JSON 呼叫端可優先取 `composition.meta.one_paste` 作為手機委派文字。僅傳入可分享的目標、背景和限制，原文會包含在指令中。唯讀與研究任務限制寫入。這個選項只產生指令，不會派送或執行。
+
 > Turn vague ideas into executable task contracts.
 >
 > 把模糊的想法，鍛造成可以交給 AI / Agent / Tool 執行、驗收與回傳證據的任務契約。
